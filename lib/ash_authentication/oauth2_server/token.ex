@@ -76,6 +76,7 @@ defmodule AshAuthentication.Oauth2Server.Token do
          :ok <- check_resource_match(server, params, code, secret_context),
          {:ok, code} <- consume_code(code, opts),
          chain_id = new_chain_id(client),
+         ttl = access_token_lifetime(server, client),
          {:ok, access_token, _claims} <-
            Jwt.mint(server,
              # The claim carries the identifier the client authenticates
@@ -85,7 +86,8 @@ defmodule AshAuthentication.Oauth2Server.Token do
              scope: code.scope,
              audience: code.resource_uri,
              tenant: tenant,
-             chain_id: chain_id
+             chain_id: chain_id,
+             ttl: ttl
            ),
          {:ok, refresh_token} <- maybe_issue_refresh_token(server, chain_id, client, code, opts) do
       touch_client(client, opts)
@@ -94,7 +96,7 @@ defmodule AshAuthentication.Oauth2Server.Token do
        %{
          access_token: access_token,
          token_type: "Bearer",
-         expires_in: server.access_token_lifetime(),
+         expires_in: ttl,
          refresh_token: refresh_token,
          scope: code.scope
        }}
@@ -292,11 +294,12 @@ defmodule AshAuthentication.Oauth2Server.Token do
          {:ok, presented_client_id, client} <- resolve_client_id(server, params, opts),
          :ok <- check_grant_type(client, "refresh_token") do
       raw = params["refresh_token"]
-      do_exchange_refresh_token(server, params, raw, presented_client_id, client.id, opts)
+      do_exchange_refresh_token(server, params, raw, presented_client_id, client, opts)
     end
   end
 
-  defp do_exchange_refresh_token(server, params, raw, presented_client_id, client_id, opts) do
+  defp do_exchange_refresh_token(server, params, raw, presented_client_id, client, opts) do
+    client_id = client.id
     hash = hash_refresh(raw)
     resource = Map.get(params, "resource")
     resource_urls = resource_urls(server, secret_context(Keyword.get(opts, :tenant)))
@@ -310,10 +313,11 @@ defmodule AshAuthentication.Oauth2Server.Token do
     with {:ok, scope} <-
            requested_scope(server, hash, params, client_id, resource_urls, resource, opts) do
       new_refresh = {new_id, new_hash, new_raw}
+      ttl = access_token_lifetime(server, client)
 
       case atomic_rotate(server, hash, client_id, resource, resource_urls, new_id, opts) do
         {:ok, old_row} ->
-          complete_rotation(server, old_row, scope, presented_client_id, new_refresh, opts)
+          complete_rotation(server, old_row, scope, presented_client_id, ttl, new_refresh, opts)
 
         :no_match ->
           case disambiguate_failure(server, hash, client_id, resource_urls, resource, opts) do
@@ -385,7 +389,7 @@ defmodule AshAuthentication.Oauth2Server.Token do
   # OAuth 2.1 §4.3.1: an omitted scope means the scope of the grant. The
   # access token gets the requested scope, and the new refresh token keeps
   # the scope of the grant (RFC 6749 §6).
-  defp complete_rotation(server, old_row, scope, presented_client_id, new_refresh, opts) do
+  defp complete_rotation(server, old_row, scope, presented_client_id, ttl, new_refresh, opts) do
     {new_id, new_hash, new_raw} = new_refresh
     tenant = Keyword.get(opts, :tenant)
     access_scope = scope || old_row.scope
@@ -417,7 +421,8 @@ defmodule AshAuthentication.Oauth2Server.Token do
              scope: access_scope,
              audience: old_row.resource_uri,
              tenant: tenant,
-             chain_id: old_row.chain_id
+             chain_id: old_row.chain_id,
+             ttl: ttl
            ) do
       touch_client_by_id(server, old_row.client_id, opts)
 
@@ -425,7 +430,7 @@ defmodule AshAuthentication.Oauth2Server.Token do
        %{
          access_token: access_token,
          token_type: "Bearer",
-         expires_in: server.access_token_lifetime(),
+         expires_in: ttl,
          refresh_token: new_raw,
          scope: access_scope
        }}
@@ -658,6 +663,17 @@ defmodule AshAuthentication.Oauth2Server.Token do
 
   defp hash_refresh(raw),
     do: :crypto.hash(:sha256, raw) |> Base.encode16(case: :lower)
+
+  # ── access token lifetime ─────────────────────────────────────────────────
+
+  # A client's own `access_token_lifetime` (seconds), when its resource has
+  # that attribute and the row sets it, overrides the server's. Registration
+  # never sets it, so DCR and CIMD clients get the server's lifetime.
+  defp access_token_lifetime(_server, %{access_token_lifetime: seconds})
+       when is_integer(seconds) and seconds > 0,
+       do: seconds
+
+  defp access_token_lifetime(server, _client), do: server.access_token_lifetime()
 
   # ── client touch (best-effort) ────────────────────────────────────────────
 

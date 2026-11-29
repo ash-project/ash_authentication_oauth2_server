@@ -38,7 +38,7 @@ defmodule AshAuthentication.Oauth2Server do
   |---|---|---|
   | `:scopes` | `[]` | Scope catalogue advertised in metadata and accepted at `/authorize`. Can be a static list (`["read", "write"]`), a 0-arity function (`fn -> [...] end`), or an MFA tuple (`{Module, :function, [args]}`) — use the function/MFA forms for dynamically-computed catalogues. The library default is empty, which combined with `:enforce_scopes?` (also default) means *no scope works out of the box* — the installer scaffolds a placeholder you're meant to replace. |
   | `:enforce_scopes?` | `true` | When `true`, requested scopes at `/authorize` MUST be a subset of `:scopes`. Set to `false` only if you have a dynamic / runtime-generated scope catalogue and intend to validate downstream. |
-  | `:access_token_lifetime` | `{1, :hour}` | `{integer, unit}` where unit is `:second`, `:minute`, `:hour`, or `:day` |
+  | `:access_token_lifetime` | `{1, :hour}` | `{integer, unit}` where unit is `:second`, `:minute`, `:hour`, or `:day`. A client can override it, see "Access token lifetime per client" below. |
   | `:refresh_token_lifetime` | `{30, :days}` | |
   | `:authorization_code_lifetime` | `{10, :minutes}` | |
   | `:clock_skew_seconds` | `30` | Tolerance applied to `exp` and `nbf` JWT claim checks. Allows for small clock differences between the AS and resource server. RFC 7519 §4.1.4 — "MAY provide for some small leeway, usually no more than a few minutes." |
@@ -49,6 +49,26 @@ defmodule AshAuthentication.Oauth2Server do
   | `:cimd_fetch_options` | `[]` | Keyword options passed to the fetcher's `fetch/2` — see `AshAuthentication.Oauth2Server.CIMD.ReqFetcher` for the default fetcher's options. |
   | `:sign_in_path` | `nil` | Path to redirect unauthenticated `/oauth/authorize` requests to. When `nil`, returns 401. |
   | `:initial_access_token` | `nil` | When set, `POST /oauth/register` requires the request to present a matching `Authorization: Bearer …` token (RFC 7591 §3). When `nil` (default), dynamic client registration is open — see the trust-model note below. |
+
+  ## Access token lifetime per client
+
+  To give one client a different access token lifetime, add an optional
+  `access_token_lifetime` attribute (an integer, in seconds) to your client
+  resource and set it on that client's row:
+
+  ```elixir
+  attribute :access_token_lifetime, :integer
+  ```
+
+  Keep it out of any action a client can reach, so that only your own code
+  sets it.
+
+  The token endpoint uses it, for both grants and in `expires_in`, when it
+  is a positive integer. Otherwise it uses the server's
+  `:access_token_lifetime`. Dynamic client registration and Client ID
+  Metadata Documents never set it, so a client cannot choose its own
+  lifetime. A first-party client that refreshes reliably can get a short
+  lifetime, while third-party clients keep the server's.
 
   ## Protected resources
 

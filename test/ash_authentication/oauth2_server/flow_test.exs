@@ -485,6 +485,82 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
     end
   end
 
+  describe "access token lifetime per client" do
+    defp set_lifetime(client, seconds) do
+      client
+      |> Ash.Changeset.for_update(:set_access_token_lifetime, %{access_token_lifetime: seconds})
+      |> Ash.update!()
+    end
+
+    defp code_grant(client, user) do
+      {verifier, challenge} = pkce_pair()
+
+      {:ok, validated} =
+        Authorize.validate_request(
+          Server,
+          authorize_params(client, challenge, "https://chat.example.com/cb")
+        )
+
+      code = Authorize.issue_code!(Server, user, validated)
+
+      Token.exchange_authorization_code(Server, %{
+        "grant_type" => "authorization_code",
+        "code" => code.id,
+        "redirect_uri" => "https://chat.example.com/cb",
+        "code_verifier" => verifier,
+        "client_id" => client.id,
+        "resource" => Server.resource_url()
+      })
+    end
+
+    defp lifetime_of(access_token) do
+      {:ok, claims} = Jwt.verify(Server, access_token)
+      claims["exp"] - claims["iat"]
+    end
+
+    test "a client's own lifetime applies to both grants and to expires_in", %{user: user} do
+      {client, _} = register_client()
+      client = set_lifetime(client, 600)
+      refute Server.access_token_lifetime() == 600
+
+      assert {:ok, first} = code_grant(client, user)
+      assert first.expires_in == 600
+      assert lifetime_of(first.access_token) == 600
+
+      assert {:ok, second} =
+               Token.exchange_refresh_token(Server, %{
+                 "grant_type" => "refresh_token",
+                 "refresh_token" => first.refresh_token,
+                 "client_id" => client.id,
+                 "resource" => Server.resource_url()
+               })
+
+      assert second.expires_in == 600
+      assert lifetime_of(second.access_token) == 600
+    end
+
+    test "a client without its own lifetime gets the server's", %{user: user} do
+      {client, _} = register_client()
+      assert is_nil(client.access_token_lifetime)
+
+      assert {:ok, response} = code_grant(client, user)
+      assert response.expires_in == Server.access_token_lifetime()
+      assert lifetime_of(response.access_token) == Server.access_token_lifetime()
+    end
+
+    test "dynamic client registration cannot set a lifetime" do
+      {:ok, client, body} =
+        Register.register(Server, %{
+          "client_name" => "Greedy Client",
+          "redirect_uris" => ["https://chat.example.com/cb"],
+          "access_token_lifetime" => 31_536_000
+        })
+
+      assert is_nil(client.access_token_lifetime)
+      refute Map.has_key?(body, "access_token_lifetime")
+    end
+  end
+
   describe "authorization_code grant" do
     test "round-trip: validate → issue code → exchange for tokens", %{user: user} do
       {client, _} = register_client()

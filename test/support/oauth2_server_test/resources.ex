@@ -39,12 +39,18 @@ defmodule Oauth2ServerTest.OAuthClient do
     attribute :scope, :string, public?: true, default: "mcp"
     attribute :cimd_url, :string, public?: true
     attribute :last_used_at, :utc_datetime_usec, public?: true
+    attribute :access_token_lifetime, :integer, public?: true
     create_timestamp :inserted_at
     update_timestamp :updated_at
   end
 
   actions do
     defaults [:read, :destroy]
+
+    update :set_access_token_lifetime do
+      accept [:access_token_lifetime]
+      require_atomic? false
+    end
 
     create :register do
       accept [
