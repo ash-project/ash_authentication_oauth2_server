@@ -1060,4 +1060,119 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
                })
     end
   end
+
+  describe "revocation notifications" do
+    setup do
+      Process.register(self(), :revocation_probe)
+      :ok
+    end
+
+    defp start_chain(client, user) do
+      {verifier, challenge} = pkce_pair()
+
+      {:ok, validated} =
+        Authorize.validate_request(
+          Server,
+          authorize_params(client, challenge, "https://chat.example.com/cb")
+        )
+
+      code = Authorize.issue_code!(Server, user, validated)
+
+      Token.exchange_authorization_code(Server, %{
+        "grant_type" => "authorization_code",
+        "code" => code.id,
+        "redirect_uri" => "https://chat.example.com/cb",
+        "code_verifier" => verifier,
+        "client_id" => client.id,
+        "resource" => Server.resource_url()
+      })
+    end
+
+    defp rotate(client, refresh_token) do
+      Token.exchange_refresh_token(Server, %{
+        "grant_type" => "refresh_token",
+        "refresh_token" => refresh_token,
+        "client_id" => client.id,
+        "resource" => Server.resource_url()
+      })
+    end
+
+    defp revocations do
+      receive do
+        {:notified, %{action: %{name: :revoke}} = notification} ->
+          [notification | revocations()]
+
+        {:notified, _other} ->
+          revocations()
+      after
+        0 -> []
+      end
+    end
+
+    defp reason(notification),
+      do: notification.changeset.context[:oauth2_server][:revocation_reason]
+
+    test "the revocation endpoint notifies once per revoked row, with its reason",
+         %{user: user} do
+      {client, _} = register_client()
+      {:ok, first} = start_chain(client, user)
+      {:ok, second} = rotate(client, first.refresh_token)
+      _ = revocations()
+
+      assert :ok =
+               Token.revoke(Server, %{"token" => second.refresh_token, "client_id" => client.id})
+
+      notifications = revocations()
+      assert length(notifications) == 2
+      assert Enum.all?(notifications, &(reason(&1) == :revoke_endpoint))
+
+      assert [{user_id, client_id}] =
+               notifications |> Enum.map(&{&1.data.user_id, &1.data.client_id}) |> Enum.uniq()
+
+      assert user_id == user.id
+      assert client_id == client.id
+      assert [_chain_id] = notifications |> Enum.map(& &1.data.chain_id) |> Enum.uniq()
+      assert Enum.all?(notifications, &(not is_nil(&1.data.revoked_at)))
+    end
+
+    test "reuse detection notifies with its reason", %{user: user} do
+      {client, _} = register_client()
+      {:ok, first} = start_chain(client, user)
+      {:ok, _second} = rotate(client, first.refresh_token)
+      _ = revocations()
+
+      assert {:error, :reuse} = rotate(client, first.refresh_token)
+
+      notifications = revocations()
+      assert length(notifications) == 2
+      assert Enum.all?(notifications, &(reason(&1) == :reuse_detected))
+    end
+
+    test "revoking an already revoked chain notifies nothing", %{user: user} do
+      {client, _} = register_client()
+      {:ok, first} = start_chain(client, user)
+      params = %{"token" => first.refresh_token, "client_id" => client.id}
+
+      assert :ok = Token.revoke(Server, params)
+      assert [_] = revocations()
+
+      assert :ok = Token.revoke(Server, params)
+      assert [] = revocations()
+    end
+
+    test "a notifier that needs previous values still gets the chain revoked",
+         %{user: user} do
+      Process.put(:revocation_needs_original_data?, true)
+      {client, _} = register_client()
+      {:ok, first} = start_chain(client, user)
+      {:ok, second} = rotate(client, first.refresh_token)
+      _ = revocations()
+
+      assert :ok =
+               Token.revoke(Server, %{"token" => second.refresh_token, "client_id" => client.id})
+
+      assert [_, _] = revocations()
+      assert {:error, :revoked} = rotate(client, second.refresh_token)
+    end
+  end
 end
