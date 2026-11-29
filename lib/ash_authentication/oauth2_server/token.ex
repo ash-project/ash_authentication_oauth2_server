@@ -75,6 +75,7 @@ defmodule AshAuthentication.Oauth2Server.Token do
          :ok <- check_redirect_match(params, code),
          :ok <- check_resource_match(server, params, code, secret_context),
          {:ok, code} <- consume_code(code, opts),
+         chain_id = new_chain_id(client),
          {:ok, access_token, _claims} <-
            Jwt.mint(server,
              # The claim carries the identifier the client authenticates
@@ -83,9 +84,10 @@ defmodule AshAuthentication.Oauth2Server.Token do
              client_id: presented_client_id,
              scope: code.scope,
              audience: code.resource_uri,
-             tenant: tenant
+             tenant: tenant,
+             sid: chain_id
            ),
-         {:ok, refresh_token} <- maybe_issue_refresh_token(server, client, code, opts) do
+         {:ok, refresh_token} <- maybe_issue_refresh_token(server, chain_id, client, code, opts) do
       touch_client(client, opts)
 
       {:ok,
@@ -179,12 +181,18 @@ defmodule AshAuthentication.Oauth2Server.Token do
   defp client_grant_types(%{grant_types: [_ | _] = grant_types}), do: grant_types
   defp client_grant_types(_client), do: ["authorization_code"]
 
-  # A client that cannot use the refresh_token grant gets no refresh token.
-  defp maybe_issue_refresh_token(server, client, code, opts) do
-    if "refresh_token" in client_grant_types(client),
-      do: issue_refresh_token(server, client.id, code, opts),
-      else: {:ok, nil}
+  # The id of the refresh chain this grant starts, allocated before the
+  # access token is minted so the token can carry it as `sid`. A client
+  # that cannot use the refresh_token grant starts no chain, and its
+  # access token carries no `sid`.
+  defp new_chain_id(client) do
+    if "refresh_token" in client_grant_types(client), do: Ash.UUIDv7.generate()
   end
+
+  defp maybe_issue_refresh_token(_server, nil, _client, _code, _opts), do: {:ok, nil}
+
+  defp maybe_issue_refresh_token(server, chain_id, client, code, opts),
+    do: issue_refresh_token(server, chain_id, client.id, code, opts)
 
   # A request that fails any check leaves the code unconsumed, so a client
   # that sent a bad verifier or resource can retry with the same code.
@@ -408,7 +416,8 @@ defmodule AshAuthentication.Oauth2Server.Token do
              client_id: presented_client_id,
              scope: access_scope,
              audience: old_row.resource_uri,
-             tenant: tenant
+             tenant: tenant,
+             sid: old_row.chain_id
            ) do
       touch_client_by_id(server, old_row.client_id, opts)
 
@@ -616,18 +625,17 @@ defmodule AshAuthentication.Oauth2Server.Token do
 
   # ── refresh issuance helpers ───────────────────────────────────────────────
 
-  defp issue_refresh_token(server, client_id, code, opts) do
+  defp issue_refresh_token(server, chain_id, client_id, code, opts) do
     {raw, hash} = generate_refresh()
     expires_at = DateTime.add(DateTime.utc_now(), server.refresh_token_lifetime(), :second)
-    id = Ash.UUIDv7.generate()
 
     server.refresh_token_resource()
     |> Ash.Changeset.for_create(:issue, %{
-      id: id,
+      id: chain_id,
       # Root of a fresh chain — chain_id points at this row's own id so
       # every later rotation in the chain shares the same chain_id and
       # reuse-detection can revoke the whole chain in one UPDATE.
-      chain_id: id,
+      chain_id: chain_id,
       token_hash: hash,
       client_id: client_id,
       user_id: code.user_id,
