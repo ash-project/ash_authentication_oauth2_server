@@ -18,6 +18,9 @@ defmodule AshAuthentication.Oauth2Server.RefreshTokenResource.Verifier do
       which attaches the atomic filter (filters already-rotated /
       already-revoked rows out of the underlying UPDATE; race-safety
       lives entirely here).
+    * `:revoke` action exists and is an update action. Chain revocation
+      (the revocation endpoint and reuse detection) runs it as a bulk
+      update.
 
   Violations raise at resource-compile time with a fix-it message.
   """
@@ -47,8 +50,9 @@ defmodule AshAuthentication.Oauth2Server.RefreshTokenResource.Verifier do
   def verify(dsl_state) do
     with :ok <- verify_id_writable(dsl_state),
          :ok <- verify_required_attributes(dsl_state),
-         :ok <- verify_user_id_attribute(dsl_state) do
-      verify_rotate_action(dsl_state)
+         :ok <- verify_user_id_attribute(dsl_state),
+         :ok <- verify_rotate_action(dsl_state) do
+      verify_revoke_action(dsl_state)
     end
   end
 
@@ -179,7 +183,7 @@ defmodule AshAuthentication.Oauth2Server.RefreshTokenResource.Verifier do
            path: [:actions],
            message:
              "The OAuth2 refresh-token resource must declare a `:rotate` update action. " <>
-               "Re-run `mix ash_authentication.add_oauth2_server` or copy the action from the installer's scaffold."
+               "Re-run `mix ash_authentication_oauth2_server.install` or copy the action from the installer's scaffold."
          )}
 
       %{type: :update} = action ->
@@ -196,6 +200,32 @@ defmodule AshAuthentication.Oauth2Server.RefreshTokenResource.Verifier do
            path: [:actions, :rotate],
            message:
              "The `:rotate` action must be an `update` action (got #{inspect(other.type)})."
+         )}
+    end
+  end
+
+  defp verify_revoke_action(dsl_state) do
+    case action(dsl_state, :revoke) do
+      %{type: :update} ->
+        :ok
+
+      nil ->
+        {:error,
+         DslError.exception(
+           module: Verifier.get_persisted(dsl_state, :module),
+           path: [:actions],
+           message:
+             "The OAuth2 refresh-token resource must declare a `:revoke` update action. " <>
+               "Re-run `mix ash_authentication_oauth2_server.install` or copy the action from the installer's scaffold."
+         )}
+
+      other ->
+        {:error,
+         DslError.exception(
+           module: Verifier.get_persisted(dsl_state, :module),
+           path: [:actions, :revoke],
+           message:
+             "The `:revoke` action must be an `update` action (got #{inspect(other.type)})."
          )}
     end
   end
