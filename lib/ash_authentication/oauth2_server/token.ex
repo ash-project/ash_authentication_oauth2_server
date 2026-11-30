@@ -264,7 +264,8 @@ defmodule AshAuthentication.Oauth2Server.Token do
   Exchange a refresh token for a new access + refresh pair. Implements
   rotation + reuse detection (OAuth 2.1 §4.3.1): a second use of an
   already-rotated refresh token returns `{:error, :reuse}` and revokes the
-  descendant chain.
+  descendant chain. If that revocation fails, it returns
+  `{:error, :server_error}` instead, because the chain is still usable.
 
   The rotation is atomic at the data-layer level — every "is this
   refresh usable" check lives in the `:rotate` action's filter, so
@@ -309,8 +310,9 @@ defmodule AshAuthentication.Oauth2Server.Token do
         :no_match ->
           case disambiguate_failure(server, hash, client_id, resource_urls, resource, opts) do
             :reuse ->
-              revoke_chain_by_hash(server, hash, opts)
-              {:error, :reuse}
+              # If the chain could not be revoked, its newest refresh token
+              # still works, so report a server error rather than `:reuse`.
+              with :ok <- revoke_chain_by_hash(server, hash, opts), do: {:error, :reuse}
 
             other ->
               {:error, other}
@@ -567,11 +569,11 @@ defmodule AshAuthentication.Oauth2Server.Token do
         revoke_chain_by_id(server, row.chain_id, :reuse_detected, opts)
 
       _ ->
-        Logger.warning(
+        Logger.error(
           "Oauth2Server: refresh-token reuse detected but couldn't load row for chain revocation"
         )
 
-        :ok
+        {:error, :server_error}
     end
   end
 
@@ -603,7 +605,7 @@ defmodule AshAuthentication.Oauth2Server.Token do
         :ok
 
       %Ash.BulkResult{status: status, errors: errors} ->
-        Logger.warning(
+        Logger.error(
           "Oauth2Server: chain revocation for chain_id=#{inspect(chain_id)} " <>
             "ended with status #{inspect(status)}: #{inspect(errors)}"
         )
