@@ -39,7 +39,7 @@ defmodule Oauth2ServerTest.OAuthClient do
     attribute :scope, :string, public?: true, default: "mcp"
     attribute :cimd_url, :string, public?: true
     attribute :last_used_at, :utc_datetime_usec, public?: true
-    attribute :access_token_lifetime, :integer, public?: true
+    attribute :access_token_lifetime, :duration, public?: true, constraints: [signs: :positive]
     create_timestamp :inserted_at
     update_timestamp :updated_at
   end
@@ -49,7 +49,13 @@ defmodule Oauth2ServerTest.OAuthClient do
 
     update :set_access_token_lifetime do
       accept [:access_token_lifetime]
+      # Only because ETS pre-checks the identity in a before_action hook.
       require_atomic? false
+
+      validate compare(:access_token_lifetime,
+                 greater_than_or_equal_to: Duration.new!(minute: 5),
+                 less_than_or_equal_to: Duration.new!(day: 1)
+               )
     end
 
     create :register do

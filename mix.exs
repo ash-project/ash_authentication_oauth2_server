@@ -17,7 +17,7 @@ defmodule AshAuthentication.Oauth2Server.MixProject do
     [
       app: :ash_authentication_oauth2_server,
       version: @version,
-      elixir: "~> 1.16",
+      elixir: "~> 1.17",
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
       package: package(),

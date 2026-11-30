@@ -53,22 +53,35 @@ defmodule AshAuthentication.Oauth2Server do
   ## Access token lifetime per client
 
   To give one client a different access token lifetime, add an optional
-  `access_token_lifetime` attribute (an integer, in seconds) to your client
-  resource and set it on that client's row:
+  `access_token_lifetime` attribute to your client resource and set it on
+  that client's row:
 
   ```elixir
-  attribute :access_token_lifetime, :integer
+  attribute :access_token_lifetime, :duration, constraints: [signs: :positive]
   ```
 
-  Keep it out of any action a client can reach, so that only your own code
-  sets it.
+  Don't let a client choose its own lifetime. Either keep the attribute out
+  of every action a client can reach, or validate a minimum and a maximum in
+  each action that accepts it:
+
+  ```elixir
+  update :set_access_token_lifetime do
+    accept [:access_token_lifetime]
+
+    validate compare(:access_token_lifetime,
+               greater_than_or_equal_to: Duration.new!(minute: 5),
+               less_than_or_equal_to: Duration.new!(day: 1)
+             )
+  end
+  ```
 
   The token endpoint uses it, for both grants and in `expires_in`, when it
-  is a positive integer. Otherwise it uses the server's
-  `:access_token_lifetime`. Dynamic client registration and Client ID
-  Metadata Documents never set it, so a client cannot choose its own
-  lifetime. A first-party client that refreshes reliably can get a short
-  lifetime, while third-party clients keep the server's.
+  is longer than zero. Otherwise it uses the server's
+  `:access_token_lifetime`. A lifetime in months or years is counted from
+  the moment the token is issued. Dynamic client registration and Client ID
+  Metadata Documents never set it. A first-party client that refreshes
+  reliably can get a short lifetime, while third-party clients keep the
+  server's.
 
   ## Protected resources
 

@@ -486,10 +486,10 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
   end
 
   describe "access token lifetime per client" do
-    defp set_lifetime(client, seconds) do
+    defp set_lifetime(client, lifetime) do
       client
-      |> Ash.Changeset.for_update(:set_access_token_lifetime, %{access_token_lifetime: seconds})
-      |> Ash.update!()
+      |> Ash.Changeset.for_update(:set_access_token_lifetime, %{access_token_lifetime: lifetime})
+      |> Ash.update()
     end
 
     defp code_grant(client, user) do
@@ -520,7 +520,7 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
 
     test "a client's own lifetime applies to both grants and to expires_in", %{user: user} do
       {client, _} = register_client()
-      client = set_lifetime(client, 600)
+      {:ok, client} = set_lifetime(client, Duration.new!(minute: 10))
       refute Server.access_token_lifetime() == 600
 
       assert {:ok, first} = code_grant(client, user)
@@ -546,6 +546,18 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
       assert {:ok, response} = code_grant(client, user)
       assert response.expires_in == Server.access_token_lifetime()
       assert lifetime_of(response.access_token) == Server.access_token_lifetime()
+    end
+
+    test "the documented validation bounds the lifetime" do
+      {client, _} = register_client()
+
+      for too_short_or_long <- [Duration.new!(second: 30), Duration.new!(week: 1)] do
+        assert {:error, %Ash.Error.Invalid{errors: [%{field: :access_token_lifetime}]}} =
+                 set_lifetime(client, too_short_or_long)
+      end
+
+      assert {:ok, %{access_token_lifetime: %Duration{hour: 2}}} =
+               set_lifetime(client, Duration.new!(hour: 2))
     end
 
     test "dynamic client registration cannot set a lifetime" do

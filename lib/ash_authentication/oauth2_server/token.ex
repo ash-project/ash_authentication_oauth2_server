@@ -666,12 +666,18 @@ defmodule AshAuthentication.Oauth2Server.Token do
 
   # ── access token lifetime ─────────────────────────────────────────────────
 
-  # A client's own `access_token_lifetime` (seconds), when its resource has
-  # that attribute and the row sets it, overrides the server's. Registration
-  # never sets it, so DCR and CIMD clients get the server's lifetime.
-  defp access_token_lifetime(_server, %{access_token_lifetime: seconds})
-       when is_integer(seconds) and seconds > 0,
-       do: seconds
+  # A client's own `access_token_lifetime` (a `Duration`), when its resource
+  # has that attribute and the row sets it, overrides the server's.
+  # Registration never sets it, so DCR and CIMD clients get the server's
+  # lifetime. Months and years are counted from now.
+  defp access_token_lifetime(server, %{access_token_lifetime: %Duration{} = lifetime}) do
+    now = DateTime.utc_now()
+
+    case DateTime.diff(DateTime.shift(now, lifetime), now) do
+      seconds when seconds > 0 -> seconds
+      _ -> server.access_token_lifetime()
+    end
+  end
 
   defp access_token_lifetime(server, _client), do: server.access_token_lifetime()
 
