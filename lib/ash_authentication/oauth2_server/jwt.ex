@@ -40,7 +40,7 @@ defmodule AshAuthentication.Oauth2Server.Jwt do
       `"tenant"` claim so the resource server can re-set the Ash tenant
       on the conn via `BearerPlug`. Multi-tenant deployments need this;
       single-tenant deployments can ignore it.
-    * `:sid` — when present (and non-nil), the `"sid"` claim: the
+    * `:chain_id` — when present (and non-nil), the `"chain_id"` claim: the
       `chain_id` of the refresh-token chain the token was issued from. A
       resource server can look the chain up to reject the access tokens of
       a revoked chain. See "Revocation and access tokens" in
@@ -71,7 +71,7 @@ defmodule AshAuthentication.Oauth2Server.Jwt do
         "jti" => generate_jti()
       }
       |> maybe_put_tenant(tenant, server.user_resource())
-      |> maybe_put_sid(opts[:sid])
+      |> maybe_put_chain_id(opts[:chain_id])
 
     signer = Joken.Signer.create(@signer_alg, server.signing_secret(secret_context))
 
@@ -97,8 +97,8 @@ defmodule AshAuthentication.Oauth2Server.Jwt do
     end
   end
 
-  defp maybe_put_sid(claims, nil), do: claims
-  defp maybe_put_sid(claims, sid), do: Map.put(claims, "sid", to_string(sid))
+  defp maybe_put_chain_id(claims, nil), do: claims
+  defp maybe_put_chain_id(claims, chain_id), do: Map.put(claims, "chain_id", to_string(chain_id))
 
   @doc """
   Verify a token's signature, issuer, audience, expiry, and not-before.

@@ -122,20 +122,21 @@ defmodule AshAuthentication.Oauth2Server do
   refresh-token reuse detection) cannot recall an access token that was
   already issued: it stays valid until `exp`. To let a resource server
   reject them sooner, every access token issued from a refresh-token chain
-  carries that chain's `chain_id` as its `sid` claim. A client without the
-  `refresh_token` grant starts no chain, and its tokens carry no `sid`.
+  carries that chain's id in a `chain_id` claim. A client without the
+  `refresh_token` grant starts no chain, and its tokens carry no `chain_id`.
 
-  The claim names one client's grant, not a login session that can span
-  clients, as `sid` does in some OpenID providers.
+  The claim names one client's grant. It isn't called `sid`, because
+  OpenID Connect uses `sid` for a login session that can span clients, for
+  example in back-channel logout.
 
   Revocation sets `revoked_at` on every row of the chain, so a resource
   server can treat a token as revoked when its chain has no unrevoked row.
-  A token without `sid` has no chain to check:
+  A token without `chain_id` has no chain to check:
 
   ```elixir
-  def chain_live?(%{"sid" => sid} = claims) do
+  def chain_live?(%{"chain_id" => chain_id} = claims) do
     MyApp.Accounts.OAuthRefreshToken
-    |> Ash.Query.filter(chain_id == ^sid and is_nil(revoked_at))
+    |> Ash.Query.filter(chain_id == ^chain_id and is_nil(revoked_at))
     |> Ash.exists?(
       tenant: claims["tenant"],
       context: %{private: %{ash_authentication?: true}}

@@ -753,7 +753,7 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
     end
   end
 
-  describe "sid claim" do
+  describe "chain_id claim" do
     @bypass [context: %{private: %{ash_authentication?: true}}]
 
     defp grant_for(client, user) do
@@ -786,15 +786,15 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
       })
     end
 
-    defp sid_of(access_token) do
+    defp chain_id_of(access_token) do
       {:ok, claims} = Jwt.verify(Server, access_token)
-      claims["sid"]
+      claims["chain_id"]
     end
 
     # The check the `Oauth2Server` moduledoc gives a resource server.
-    defp chain_live?(sid) do
+    defp chain_live?(chain_id) do
       OAuthRefreshToken
-      |> Ash.Query.filter(chain_id == ^sid and is_nil(revoked_at))
+      |> Ash.Query.filter(chain_id == ^chain_id and is_nil(revoked_at))
       |> Ash.exists?(@bypass)
     end
 
@@ -803,11 +803,11 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
 
       assert {:ok, first} = grant_for(client, user)
       assert [root] = Ash.read!(OAuthRefreshToken, @bypass)
-      assert sid_of(first.access_token) == root.chain_id
+      assert chain_id_of(first.access_token) == root.chain_id
       assert root.id == root.chain_id
 
       assert {:ok, second} = refresh_with(client, first.refresh_token)
-      assert sid_of(second.access_token) == root.chain_id
+      assert chain_id_of(second.access_token) == root.chain_id
     end
 
     test "each grant starts its own chain", %{user: user} do
@@ -815,7 +815,7 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
 
       assert {:ok, one} = grant_for(client, user)
       assert {:ok, two} = grant_for(client, user)
-      assert sid_of(one.access_token) != sid_of(two.access_token)
+      assert chain_id_of(one.access_token) != chain_id_of(two.access_token)
     end
 
     test "is absent for a client without the refresh_token grant", %{user: user} do
@@ -828,7 +828,7 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
 
       assert {:ok, response} = grant_for(client, user)
       assert is_nil(response.refresh_token)
-      assert is_nil(sid_of(response.access_token))
+      assert is_nil(chain_id_of(response.access_token))
     end
 
     test "lets a resource server see a chain revoked at the revocation endpoint",
@@ -837,14 +837,14 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
       {:ok, one} = grant_for(client, user)
       {:ok, two} = grant_for(client, user)
 
-      assert chain_live?(sid_of(one.access_token))
+      assert chain_live?(chain_id_of(one.access_token))
 
       assert :ok =
                Token.revoke(Server, %{"token" => one.refresh_token, "client_id" => client.id})
 
-      refute chain_live?(sid_of(one.access_token))
+      refute chain_live?(chain_id_of(one.access_token))
       # Another grant of the same user and client is unaffected.
-      assert chain_live?(sid_of(two.access_token))
+      assert chain_live?(chain_id_of(two.access_token))
     end
 
     test "lets a resource server see a chain revoked by reuse detection", %{user: user} do
@@ -852,9 +852,9 @@ defmodule AshAuthentication.Oauth2Server.FlowTest do
       {:ok, first} = grant_for(client, user)
       {:ok, second} = refresh_with(client, first.refresh_token)
 
-      assert chain_live?(sid_of(second.access_token))
+      assert chain_live?(chain_id_of(second.access_token))
       assert {:error, :reuse} = refresh_with(client, first.refresh_token)
-      refute chain_live?(sid_of(second.access_token))
+      refute chain_live?(chain_id_of(second.access_token))
     end
   end
 

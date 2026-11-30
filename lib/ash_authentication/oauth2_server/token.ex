@@ -85,7 +85,7 @@ defmodule AshAuthentication.Oauth2Server.Token do
              scope: code.scope,
              audience: code.resource_uri,
              tenant: tenant,
-             sid: chain_id
+             chain_id: chain_id
            ),
          {:ok, refresh_token} <- maybe_issue_refresh_token(server, chain_id, client, code, opts) do
       touch_client(client, opts)
@@ -182,9 +182,9 @@ defmodule AshAuthentication.Oauth2Server.Token do
   defp client_grant_types(_client), do: ["authorization_code"]
 
   # The id of the refresh chain this grant starts, allocated before the
-  # access token is minted so the token can carry it as `sid`. A client
+  # access token is minted so the token can carry it as `chain_id`. A client
   # that cannot use the refresh_token grant starts no chain, and its
-  # access token carries no `sid`.
+  # access token carries no `chain_id`.
   defp new_chain_id(client) do
     if "refresh_token" in client_grant_types(client), do: Ash.UUIDv7.generate()
   end
@@ -417,7 +417,7 @@ defmodule AshAuthentication.Oauth2Server.Token do
              scope: access_scope,
              audience: old_row.resource_uri,
              tenant: tenant,
-             sid: old_row.chain_id
+             chain_id: old_row.chain_id
            ) do
       touch_client_by_id(server, old_row.client_id, opts)
 
