@@ -476,7 +476,8 @@ defmodule AshAuthentication.Oauth2Server.Token do
   Only refresh tokens are revocable here: access tokens are stateless JWTs.
   When a refresh token is revoked, the entire descendant chain (rotated-to
   successors) is also revoked, so a refresh that has been rotated through
-  cannot resurrect the session.
+  cannot resurrect the session. See "Reacting to revocation" in
+  `AshAuthentication.Oauth2Server` for the notifications it sends.
 
   The `params` map mirrors what RFC 7009 §2.1 sends to the endpoint:
 
@@ -509,10 +510,17 @@ defmodule AshAuthentication.Oauth2Server.Token do
       |> Ash.Query.filter(token_hash == ^hash_refresh(token))
       |> Ash.read_one(ash_opts(opts))
       |> case do
-        {:ok, %{client_id: ^client_id} = row} -> revoke_chain_by_id(server, row.chain_id, opts)
-        {:ok, nil} -> revoke_access_token(server, token)
-        {:ok, _row} -> {:error, :client_mismatch}
-        {:error, _} -> {:error, :server_error}
+        {:ok, %{client_id: ^client_id} = row} ->
+          revoke_chain_by_id(server, row.chain_id, :revoke_endpoint, opts)
+
+        {:ok, nil} ->
+          revoke_access_token(server, token)
+
+        {:ok, _row} ->
+          {:error, :client_mismatch}
+
+        {:error, _} ->
+          {:error, :server_error}
       end
     end
   end
@@ -556,7 +564,7 @@ defmodule AshAuthentication.Oauth2Server.Token do
   defp revoke_chain_by_hash(server, hash, opts) do
     case find_refresh(server, hash, opts) do
       {:ok, row} ->
-        revoke_chain_by_id(server, row.chain_id, opts)
+        revoke_chain_by_id(server, row.chain_id, :reuse_detected, opts)
 
       _ ->
         Logger.warning(
@@ -567,10 +575,25 @@ defmodule AshAuthentication.Oauth2Server.Token do
     end
   end
 
-  defp revoke_chain_by_id(server, chain_id, opts) do
+  # Revoking a chain sends the refresh-token resource's notifications, one
+  # for each revoked row, once the update commits. The changeset context
+  # says why the chain was revoked, under `oauth2_server.revocation_reason`:
+  # `:revoke_endpoint` or `:reuse_detected`.
+  defp revoke_chain_by_id(server, chain_id, reason, opts) do
+    context = Map.put(@ash_context, :oauth2_server, %{revocation_reason: reason})
+
+    # Notifiers can make the `:revoke` action non-atomic, for example when one
+    # needs each row's previous values. `:stream` then revokes row by row.
     bulk_opts =
-      [return_records?: false, return_errors?: true, notify?: false]
+      [
+        return_records?: false,
+        return_errors?: true,
+        notify?: true,
+        strategy: [:atomic, :stream],
+        allow_stream_with: :full_read
+      ]
       |> Keyword.merge(ash_opts(opts))
+      |> Keyword.put(:context, context)
 
     server.refresh_token_resource()
     |> Ash.Query.filter(chain_id == ^chain_id and is_nil(revoked_at))

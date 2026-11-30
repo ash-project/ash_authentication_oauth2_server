@@ -126,12 +126,32 @@ defmodule Oauth2ServerTest.OAuthAuthorizationCode do
   end
 end
 
+defmodule Oauth2ServerTest.RevocationNotifier do
+  @moduledoc false
+  # Forwards each refresh-token notification to a test process registered
+  # as `:revocation_probe`, when there is one. A test can also make it ask
+  # for each row's previous values, as a PubSub publication with
+  # `previous_values?: true` does.
+  use Ash.Notifier
+
+  @impl true
+  def requires_original_data?(_resource, _action),
+    do: Process.get(:revocation_needs_original_data?, false)
+
+  @impl true
+  def notify(notification) do
+    if pid = Process.whereis(:revocation_probe), do: send(pid, {:notified, notification})
+    :ok
+  end
+end
+
 defmodule Oauth2ServerTest.OAuthRefreshToken do
   @moduledoc false
   use Ash.Resource,
     domain: Oauth2ServerTest.Domain,
     data_layer: Ash.DataLayer.Ets,
-    extensions: [AshAuthentication.Oauth2Server.RefreshTokenResource]
+    extensions: [AshAuthentication.Oauth2Server.RefreshTokenResource],
+    simple_notifiers: [Oauth2ServerTest.RevocationNotifier]
 
   attributes do
     # Writable so the Token core can rotate-with-pre-allocated-id atomically.

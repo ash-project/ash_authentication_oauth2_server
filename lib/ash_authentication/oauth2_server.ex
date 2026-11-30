@@ -135,6 +135,44 @@ defmodule AshAuthentication.Oauth2Server do
   `Authorization: Bearer …` header — useful when DCR exists for known
   infrastructure rather than arbitrary internet clients.
 
+  ## Reacting to revocation
+
+  A refresh-token chain is revoked at the revocation endpoint (RFC 7009) or
+  when a rotated refresh token is presented again (reuse detection, OAuth
+  2.1 §4.3.1). Either way the `:revoke` action of the refresh-token resource
+  runs as a bulk update, and Ash sends the resource's notifications once
+  it commits: one notification for each revoked row, so several for one
+  chain, each carrying the same `chain_id`. The changeset context says why
+  the chain was revoked, under `oauth2_server.revocation_reason`:
+  `:revoke_endpoint` or `:reuse_detected`.
+
+  A notifier can then end the sessions that the chain's access tokens
+  opened, or record the revocation:
+
+  ```elixir
+  defmodule MyApp.Accounts.OAuthRefreshToken.Revoked do
+    use Ash.Notifier
+
+    @impl true
+    def notify(%Ash.Notifier.Notification{action: %{name: :revoke}} = notification) do
+      row = notification.data
+      reason = notification.changeset.context[:oauth2_server][:revocation_reason]
+      MyApp.Sessions.end_chain(row.user_id, row.client_id, row.chain_id, reason)
+    end
+
+    def notify(_notification), do: :ok
+  end
+  ```
+
+  Add it to the refresh-token resource with
+  `simple_notifiers: [MyApp.Accounts.OAuthRefreshToken.Revoked]`, or use any
+  other notifier, such as `Ash.Notifier.PubSub`.
+
+  Notifiers run in the request that revoked the chain, after the update has
+  committed, so keep `notify/1` quick and make sure it can't raise: an
+  exception there fails the request even though the chain is revoked. Hand
+  slow work to PubSub or a job queue.
+
   ## Rate limiting
 
   The protocol endpoints — `/oauth/register`, `/oauth/token`,
