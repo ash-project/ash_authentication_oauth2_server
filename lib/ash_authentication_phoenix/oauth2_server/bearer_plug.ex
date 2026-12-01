@@ -62,7 +62,9 @@ defmodule AshAuthentication.Phoenix.Oauth2Server.BearerPlug do
             |> String.split(" ", trim: true)
 
       Other useful claims: `client_id` (which OAuth client minted
-      this), `aud` (which resource), `jti` (unique token id).
+      this), `aud` (which resource), `jti` (unique token id), `chain_id`
+      (the refresh-token chain the token belongs to, absent for a
+      client without the refresh grant).
 
   Note that scopes are **conn-scoped, not actor-scoped**. The same
   user with two access tokens minted for two different clients ends

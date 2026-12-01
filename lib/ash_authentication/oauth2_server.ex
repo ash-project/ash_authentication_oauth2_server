@@ -116,6 +116,43 @@ defmodule AshAuthentication.Oauth2Server do
   `/.well-known/oauth-protected-resource` followed by the path of the
   resource identifier, for example `/.well-known/oauth-protected-resource/mcp`.
 
+  ## Revocation and access tokens
+
+  Access tokens are stateless JWTs, so revoking a grant (RFC 7009, or
+  refresh-token reuse detection) cannot recall an access token that was
+  already issued: it stays valid until `exp`. To let a resource server
+  reject them sooner, every access token issued from a refresh-token chain
+  carries that chain's id in a `chain_id` claim. A client without the
+  `refresh_token` grant starts no chain, and its tokens carry no `chain_id`.
+
+  The claim names one client's grant. It isn't called `sid`, because
+  OpenID Connect uses `sid` for a login session that can span clients, for
+  example in back-channel logout.
+
+  Revocation sets `revoked_at` on every row of the chain, so a resource
+  server can treat a token as revoked when its chain has no unrevoked row.
+  A token without `chain_id` has no chain to check:
+
+  ```elixir
+  def chain_live?(%{"chain_id" => chain_id} = claims) do
+    MyApp.Accounts.OAuthRefreshToken
+    |> Ash.Query.filter(chain_id == ^chain_id and is_nil(revoked_at))
+    |> Ash.exists?(
+      tenant: claims["tenant"],
+      context: %{private: %{ash_authentication?: true}}
+    )
+  end
+
+  def chain_live?(_claims), do: true
+  ```
+
+  Revoked rows are expunged after the refresh-token resource's
+  `revoked_grace`, and the query then finds no row either. Expired rows are
+  expunged too, so this check needs refresh tokens to outlive access tokens,
+  as they do with the default lifetimes. The check costs a read, so a
+  resource server might run it on each request, cache it briefly, or run it
+  only for long-lived connections.
+
   ## Dynamic client registration
 
   RFC 7591's `POST /oauth/register` endpoint is **off by default** —
