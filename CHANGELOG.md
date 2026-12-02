@@ -5,6 +5,25 @@ See [Conventional Commits](Https://conventionalcommits.org) for commit guideline
 
 <!-- changelog -->
 
+## [v0.5.0](https://github.com/ash-project/ash_authentication_oauth2_server/compare/v0.4.0...v0.5.0) (2026-12-02)
+
+
+
+
+### Features:
+
+* let a client override the access token lifetime (#29) by grempe [(#29)](https://github.com/ash-project/ash_authentication_oauth2_server/pull/29)
+
+* carry the refresh chain id in access tokens (#30) by grempe [(#30)](https://github.com/ash-project/ash_authentication_oauth2_server/pull/30)
+
+* send notifications when a refresh-token chain is revoked (#28) by grempe [(#28)](https://github.com/ash-project/ash_authentication_oauth2_server/pull/28)
+
+* application-specific consent handlers by fschucht [(#8)](https://github.com/ash-project/ash_authentication_oauth2_server/pull/8)
+
+### Bug Fixes:
+
+* report a failed chain revocation during refresh-token reuse detection (#31) by grempe [(#31)](https://github.com/ash-project/ash_authentication_oauth2_server/pull/31)
+
 ## [v0.4.0](https://github.com/ash-project/ash_authentication_oauth2_server/compare/v0.3.1...v0.4.0) (2026-10-05)
 
 
