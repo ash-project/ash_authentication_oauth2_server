@@ -302,8 +302,8 @@ defmodule AshAuthentication.Oauth2Server.CIMDTest do
 
   describe "full flow with a URL client_id" do
     test "authorize → token → refresh → revoke", %{user: user} do
-      # ChatGPT's CIMD preference is private_key_jwt, but it also supports
-      # the public-client PKCE flow this server advertises.
+      # ChatGPT prefers private_key_jwt. ChatGPT also supports the PKCE flow
+      # for public clients ("none"), and this server supports that flow.
       StubFetcher.stub(
         @client_id,
         document(%{

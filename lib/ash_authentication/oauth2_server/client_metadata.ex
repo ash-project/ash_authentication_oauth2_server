@@ -109,11 +109,13 @@ defmodule AshAuthentication.Oauth2Server.ClientMetadata do
   @doc """
   Validate the authentication methods of a CIMD document.
 
-  When `token_endpoint_auth_methods_supported` is present, it must be a list
-  of strings that includes a method this server supports (`"none"`). The
-  singular `token_endpoint_auth_method` is then the client's preference and
-  is not checked. Without the list, `validate_auth_method/1` applies.
-  Dynamic registration uses `validate_auth_method/1` directly.
+  If the document has `token_endpoint_auth_methods_supported`, the value
+  must be a list of strings. The list must include a method that this
+  server supports (`"none"`). In this case, the function does not examine
+  `token_endpoint_auth_method`, because it is only the preference of the
+  client. If the document does not have the list, the function uses
+  `validate_auth_method/1`. Dynamic Client Registration uses only
+  `validate_auth_method/1`.
   """
   @spec validate_cimd_auth_methods(map()) :: :ok | {:error, String.t(), String.t()}
   def validate_cimd_auth_methods(%{"token_endpoint_auth_methods_supported" => methods}) do

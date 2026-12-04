@@ -71,8 +71,8 @@ discover they can skip registration.
 ## Token endpoint authentication methods
 
 This server supports public clients with PKCE (`none`). A CIMD document can
-advertise several methods using `token_endpoint_auth_methods_supported`, for
-example ChatGPT's metadata:
+give more than one method in `token_endpoint_auth_methods_supported`. For
+example, the metadata of ChatGPT has these values:
 
 ```json
 {
@@ -81,13 +81,19 @@ example ChatGPT's metadata:
 }
 ```
 
-The server accepts such a document when the list includes `none`, even if the
-singular field prefers another method. The client's metadata is stored
-unchanged, so `token_endpoint_auth_method` keeps the client's preference. If
-the list is absent, the singular field must be `none` (the default). A
-malformed list, or a list without `none`, is rejected. Clients requiring only
-`private_key_jwt` remain unsupported. Dynamic client registration continues
-to validate its requested singular method directly.
+The server accepts the document if the list includes `none`. The value of
+`token_endpoint_auth_method` can be a different method, because this value
+is only the preference of the client. The server stores the client metadata
+without changes, so `token_endpoint_auth_method` keeps the value of the
+client.
+
+If the document does not have the list, `token_endpoint_auth_method` must be
+`none`. If the document does not have this field, the server uses `none`.
+
+The server rejects the document if the list is not a list of strings or if
+the list does not include `none`. The server does not support clients that
+use only `private_key_jwt`. Dynamic Client Registration continues to examine
+only `token_endpoint_auth_method`.
 
 ## How it works
 
