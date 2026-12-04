@@ -107,32 +107,28 @@ defmodule AshAuthentication.Oauth2Server.ClientMetadata do
   def validate_auth_method(_), do: :ok
 
   @doc """
-  Select a supported authentication method from a CIMD document.
+  Validate the authentication methods of a CIMD document.
 
-  When `token_endpoint_auth_methods_supported` is present, select from the
-  intersection of the client's capabilities and this server's methods. The
-  singular `token_endpoint_auth_method` is a preference, not a requirement.
-  Without the capability list, preserve the singular field's validation and
-  the existing public-client default. Dynamic registration still uses
-  `validate_auth_method/1` to validate the requested method directly.
+  When `token_endpoint_auth_methods_supported` is present, it must be a list
+  of strings that includes a method this server supports (`"none"`). The
+  singular `token_endpoint_auth_method` is then the client's preference and
+  is not checked. Without the list, `validate_auth_method/1` applies.
+  Dynamic registration uses `validate_auth_method/1` directly.
   """
-  @spec negotiate_auth_method(map()) ::
-          {:ok, String.t()} | {:error, String.t(), String.t()}
-  def negotiate_auth_method(%{"token_endpoint_auth_methods_supported" => methods}) do
-    if is_list(methods) and methods != [] and Enum.all?(methods, &is_binary/1) do
-      case Enum.find(@valid_auth_methods, &(&1 in methods)) do
-        nil -> {:error, "invalid_client_metadata", "unsupported token_endpoint_auth_method"}
-        method -> {:ok, method}
-      end
-    else
-      {:error, "invalid_client_metadata",
-       "token_endpoint_auth_methods_supported must be a non-empty array of strings"}
+  @spec validate_cimd_auth_methods(map()) :: :ok | {:error, String.t(), String.t()}
+  def validate_cimd_auth_methods(%{"token_endpoint_auth_methods_supported" => methods}) do
+    cond do
+      not (is_list(methods) and Enum.all?(methods, &is_binary/1)) ->
+        {:error, "invalid_client_metadata",
+         "token_endpoint_auth_methods_supported must be an array of strings"}
+
+      Enum.any?(@valid_auth_methods, &(&1 in methods)) ->
+        :ok
+
+      true ->
+        {:error, "invalid_client_metadata", "unsupported token_endpoint_auth_methods_supported"}
     end
   end
 
-  def negotiate_auth_method(params) do
-    with :ok <- validate_auth_method(params) do
-      {:ok, Map.get(params, "token_endpoint_auth_method", "none")}
-    end
-  end
+  def validate_cimd_auth_methods(params), do: validate_auth_method(params)
 end

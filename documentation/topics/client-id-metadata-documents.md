@@ -81,14 +81,13 @@ example ChatGPT's metadata:
 }
 ```
 
-The server selects `none` from the intersection of the client's advertised
-methods and the server's supported methods, and stores that selected method.
-The singular field expresses a preference; an unsupported preference does not
-reject a client that explicitly supports `none`. If the capability list is
-absent, the singular field retains its existing meaning and defaults to `none`.
-An empty or malformed list, or a list without a common method, is rejected.
-Clients requiring only `private_key_jwt` remain unsupported. Dynamic client
-registration continues to validate its requested singular method directly.
+The server accepts such a document when the list includes `none`, even if the
+singular field prefers another method. The client's metadata is stored
+unchanged, so `token_endpoint_auth_method` keeps the client's preference. If
+the list is absent, the singular field must be `none` (the default). A
+malformed list, or a list without `none`, is rejected. Clients requiring only
+`private_key_jwt` remain unsupported. Dynamic client registration continues
+to validate its requested singular method directly.
 
 ## How it works
 

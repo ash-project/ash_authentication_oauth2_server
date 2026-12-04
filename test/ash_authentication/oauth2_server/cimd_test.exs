@@ -182,7 +182,7 @@ defmodule AshAuthentication.Oauth2Server.CIMDTest do
       assert description =~ "token_endpoint_auth_method"
     end
 
-    test "negotiates and stores none when the client prefers private_key_jwt but supports both" do
+    test "accepts a client that prefers private_key_jwt but supports none, storing its metadata unchanged" do
       StubFetcher.stub(
         @client_id,
         document(%{
@@ -192,14 +192,14 @@ defmodule AshAuthentication.Oauth2Server.CIMDTest do
       )
 
       assert {:ok, client} = CIMD.resolve_client(CimdServer, @client_id)
-      assert client.token_endpoint_auth_method == "none"
+      assert client.token_endpoint_auth_method == "private_key_jwt"
       assert client.cimd_url == @client_id
       assert client.redirect_uris == [@redirect_uri]
       assert {:ok, stored} = CIMD.find_client(CimdServer, @client_id)
-      assert stored.token_endpoint_auth_method == "none"
+      assert stored.token_endpoint_auth_method == "private_key_jwt"
     end
 
-    test "negotiates a capability list without a singular preference" do
+    test "accepts a supported-methods list without a singular preference" do
       metadata =
         document(%{"token_endpoint_auth_methods_supported" => ["none", "private_key_jwt"]})
         |> Map.delete("token_endpoint_auth_method")
@@ -209,19 +209,19 @@ defmodule AshAuthentication.Oauth2Server.CIMDTest do
       assert client.token_endpoint_auth_method == "none"
     end
 
-    test "rejects clients without a common method, even if the singular field says none" do
+    test "rejects a supported-methods list without none, even if the singular field says none" do
       StubFetcher.stub(
         @client_id,
         document(%{"token_endpoint_auth_methods_supported" => ["private_key_jwt"]})
       )
 
-      assert {:error, "unsupported token_endpoint_auth_method"} =
+      assert {:error, "unsupported token_endpoint_auth_methods_supported"} =
                CIMD.resolve_client(CimdServer, @client_id)
 
       assert Ash.count!(OAuthClient) == 0
     end
 
-    test "rejects malformed or empty capability lists instead of using the singular default" do
+    test "rejects malformed or empty supported-methods lists instead of using the singular default" do
       for methods <- [[], nil, "none", %{}, ["none", 123]] do
         StubFetcher.stub(
           @client_id,
@@ -229,7 +229,7 @@ defmodule AshAuthentication.Oauth2Server.CIMDTest do
         )
 
         assert {:error, description} = CIMD.resolve_client(CimdServer, @client_id)
-        assert description =~ "non-empty array of strings"
+        assert description =~ "token_endpoint_auth_methods_supported"
       end
 
       assert Ash.count!(OAuthClient) == 0
@@ -315,7 +315,7 @@ defmodule AshAuthentication.Oauth2Server.CIMDTest do
       {verifier, challenge} = pkce_pair()
 
       {:ok, validated} = Authorize.validate_request(CimdServer, authorize_params(challenge))
-      assert validated.client.token_endpoint_auth_method == "none"
+      assert validated.client.token_endpoint_auth_method == "private_key_jwt"
       code = Authorize.issue_code!(CimdServer, user, validated)
 
       # The token endpoint identifies the client by its URL — resolved
