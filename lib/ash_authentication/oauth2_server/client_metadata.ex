@@ -105,4 +105,32 @@ defmodule AshAuthentication.Oauth2Server.ClientMetadata do
     do: {:error, "invalid_client_metadata", "unsupported token_endpoint_auth_method"}
 
   def validate_auth_method(_), do: :ok
+
+  @doc """
+  Validate the authentication methods of a CIMD document.
+
+  If the document has `token_endpoint_auth_methods_supported`, the value
+  must be a list of strings. The list must include a method that this
+  server supports (`"none"`). In this case, the function does not examine
+  `token_endpoint_auth_method`, because it is only the preference of the
+  client. If the document does not have the list, the function uses
+  `validate_auth_method/1`. Dynamic Client Registration uses only
+  `validate_auth_method/1`.
+  """
+  @spec validate_cimd_auth_methods(map()) :: :ok | {:error, String.t(), String.t()}
+  def validate_cimd_auth_methods(%{"token_endpoint_auth_methods_supported" => methods}) do
+    cond do
+      not (is_list(methods) and Enum.all?(methods, &is_binary/1)) ->
+        {:error, "invalid_client_metadata",
+         "token_endpoint_auth_methods_supported must be an array of strings"}
+
+      Enum.any?(@valid_auth_methods, &(&1 in methods)) ->
+        :ok
+
+      true ->
+        {:error, "invalid_client_metadata", "unsupported token_endpoint_auth_methods_supported"}
+    end
+  end
+
+  def validate_cimd_auth_methods(params), do: validate_auth_method(params)
 end

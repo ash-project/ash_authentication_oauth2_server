@@ -191,8 +191,11 @@ defmodule AshAuthentication.Oauth2Server.CIMD do
   fetched from **exactly** (no normalization — per the draft), a
   `client_name` is present (required by the MCP spec; it's what the
   consent screen shows the user), and the `redirect_uris` /
-  `grant_types` / `response_types` / `token_endpoint_auth_method`
-  fields pass the same validation Dynamic Client Registration applies.
+  `grant_types` / `response_types` fields pass the same validation Dynamic
+  Client Registration applies. If the document has
+  `token_endpoint_auth_methods_supported`, the list must include `none`.
+  If the document does not have this list, `token_endpoint_auth_method`
+  must be `none`.
   """
   @spec validate_document(document :: map(), url :: String.t()) ::
           :ok | {:error, String.t()}
@@ -202,7 +205,7 @@ defmodule AshAuthentication.Oauth2Server.CIMD do
          :ok <- flatten(ClientMetadata.validate_redirect_uris(document)),
          :ok <- flatten(ClientMetadata.validate_grant_types(document)),
          :ok <- flatten(ClientMetadata.validate_response_types(document)) do
-      flatten(ClientMetadata.validate_auth_method(document))
+      flatten(ClientMetadata.validate_cimd_auth_methods(document))
     end
   end
 

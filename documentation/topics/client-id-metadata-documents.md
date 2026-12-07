@@ -68,6 +68,12 @@ With CIMD on, the RFC 8414 metadata document advertises
 `client_id_metadata_document_supported: true`, which is how clients
 discover they can skip registration.
 
+## Token endpoint authentication methods
+
+The server supports only public clients (`none`). It accepts a CIMD document
+when `token_endpoint_auth_methods_supported` includes `none`, or, without
+that list, when `token_endpoint_auth_method` is `none` or absent.
+
 ## How it works
 
 * **Authorize** — a URL-shaped `client_id` triggers a fetch (through an
